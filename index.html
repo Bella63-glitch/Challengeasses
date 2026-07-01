@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fiber AI — Profile Enrichment</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0f1117; color: #e8eaf0; min-height: 100vh; padding: 24px 16px; }
+  .container { max-width: 600px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 700; margin-bottom: 6px; color: #fff; }
+  .subtitle { font-size: 14px; color: #6b7280; margin-bottom: 28px; }
+  .card { background: #1a1d27; border: 1px solid #2a2d3a; border-radius: 12px; padding: 20px; margin-bottom: 14px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: #9ca3af; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+  input[type="password"] { width: 100%; padding: 12px 14px; background: #0f1117; border: 1px solid #2a2d3a; border-radius: 8px; color: #e8eaf0; font-size: 15px; outline: none; }
+  input:focus { border-color: #6366f1; }
+  .file-btn { display: block; width: 100%; padding: 18px; background: #1e2035; border: 2px dashed #4f46e5; border-radius: 10px; color: #a5b4fc; font-size: 16px; font-weight: 600; text-align: center; cursor: pointer; }
+  .file-chosen { font-size: 13px; color: #34d399; margin-top: 10px; font-weight: 500; text-align: center; }
+  .run-btn { width: 100%; padding: 16px; background: #6366f1; color: #fff; border: none; border-radius: 10px; font-size: 17px; font-weight: 700; cursor: pointer; margin-top: 6px; }
+  .run-btn:disabled { background: #374151; color: #6b7280; }
+  .progress-card { display: none; background: #1a1d27; border: 1px solid #2a2d3a; border-radius: 12px; padding: 20px; margin-top: 14px; }
+  .prog-header { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 14px; }
+  .prog-label { font-weight: 600; }
+  .prog-count { color: #6b7280; }
+  .bar-bg { height: 6px; background: #2a2d3a; border-radius: 99px; overflow: hidden; margin-bottom: 14px; }
+  .bar-fill { height: 100%; background: linear-gradient(90deg,#6366f1,#818cf8); border-radius: 99px; width: 0%; transition: width 0.4s; }
+  .log { background: #0f1117; border: 1px solid #2a2d3a; border-radius: 8px; padding: 12px; font-size: 12px; font-family: monospace; color: #9ca3af; max-height: 200px; overflow-y: auto; line-height: 1.7; }
+  .ok { color: #34d399; } .err { color: #f87171; } .info { color: #a5b4fc; }
+  .stats { display: none; gap: 10px; margin-top: 14px; }
+  .stat { flex: 1; background: #1a1d27; border: 1px solid #2a2d3a; border-radius: 10px; padding: 14px; text-align: center; }
+  .stat-n { font-size: 26px; font-weight: 700; }
+  .stat-l { font-size: 12px; color: #6b7280; margin-top: 2px; }
+  .s-ok .stat-n { color: #34d399; } .s-err .stat-n { color: #f87171; }
+  .dl-btn { display: none; width: 100%; padding: 16px; background: #059669; color: #fff; border: none; border-radius: 10px; font-size: 17px; font-weight: 700; cursor: pointer; margin-top: 14px; text-decoration: none; text-align: center; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Profile Enrichment</h1>
+  <p class="subtitle">Fiber AI — fast mode, direct CSV download</p>
+
+  <div class="card">
+    <label>API Key</label>
+    <input type="password" id="apiKey" value="sk_live_L4wNnaMeRTaIjJZU">
+  </div>
+
+  <div class="card">
+    <label>Your CSV File</label>
+    <button class="file-btn" onclick="document.getElementById('csvFile').click()">📄 Tap here to choose CSV file</button>
+    <input type="file" id="csvFile" accept=".csv,.txt" style="display:none">
+    <div class="file-chosen" id="fileChosen"></div>
+  </div>
+
+  <button class="run-btn" id="runBtn" onclick="startEnrichment()">▶ Run Enrichment</button>
+
+  <div class="progress-card" id="progressCard">
+    <div class="prog-header">
+      <span class="prog-label" id="progLabel">Processing...</span>
+      <span class="prog-count" id="progCount">0 / 0</span>
+    </div>
+    <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
+    <div class="log" id="log"></div>
+  </div>
+
+  <div class="stats" id="stats">
+    <div class="stat s-ok"><div class="stat-n" id="sOk">0</div><div class="stat-l">Enriched</div></div>
+    <div class="stat s-err"><div class="stat-n" id="sErr">0</div><div class="stat-l">Failed</div></div>
+    <div class="stat"><div class="stat-n" id="sTotal">0</div><div class="stat-l">Total</div></div>
+  </div>
+
+  <a class="dl-btn" id="dlBtn">⬇ Download CSV</a>
+</div>
+
+<script>
+  let csvData = null;
+
+  document.getElementById('csvFile').addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    document.getElementById('fileChosen').textContent = '✓ ' + file.name;
+    const reader = new FileReader();
+    reader.onload = ev => { csvData = ev.target.result; };
+    reader.readAsText(file);
+  });
+
+  function parseURLs(text) {
+    return text.split(/\r?\n/).map(l => l.split(',')[0].trim()).filter(l => l.startsWith('http'));
+  }
+
+  function log(msg, cls='') {
+    const el = document.getElementById('log');
+    const d = document.createElement('div');
+    if (cls) d.className = cls;
+    d.textContent = msg;
+    el.appendChild(d);
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  async function postWithRetry(path, payload, timeoutSec, retries=5) {
+    let delay = 2000;
+    for (let i = 0; i < retries; i++) {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), timeoutSec * 1000);
+      try {
+        const r = await fetch('https://api.fiber.ai' + path, {
+          method: 'POST',
+          headers: { 'x-api-key': payload.apiKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: ctrl.signal
+        });
+        clearTimeout(t);
+        if (r.status === 429) { log(`  Rate limited. Waiting ${delay/1000}s...`); await sleep(delay); delay*=2; continue; }
+        return r;
+      } catch(e) { clearTimeout(t); if (i===retries-1) throw e; await sleep(delay); delay*=2; }
+    }
+  }
+
+  // Extract a field from multiple possible locations in the response
+  function extract(d, ...keys) {
+    for (const key of keys) {
+      const parts = key.split('.');
+      let val = d;
+      for (const p of parts) { val = val && val[p]; }
+      if (val !== undefined && val !== null && val !== '') return val;
+    }
+    return '';
+  }
+
+  async function startEnrichment() {
+    if (!csvData) { alert('Please choose your CSV file first.'); return; }
+    const apiKey = document.getElementById('apiKey').value.trim();
+    if (!apiKey) { alert('API key missing.'); return; }
+    const urls = parseURLs(csvData);
+    if (!urls.length) { alert('No LinkedIn URLs found.'); return; }
+
+    document.getElementById('runBtn').disabled = true;
+    document.getElementById('progressCard').style.display = 'block';
+    document.getElementById('log').innerHTML = '';
+
+    const results = [];
+    let okCount = 0, errCount = 0;
+    let firstRaw = null; // store first raw response for debugging
+
+    for (let i = 0; i < urls.length; i++) {
+      const url = urls[i];
+      document.getElementById('barFill').style.width = Math.round(i/urls.length*100)+'%';
+      document.getElementById('progCount').textContent = `${i+1} / ${urls.length}`;
+      document.getElementById('progLabel').textContent = `Processing ${i+1} of ${urls.length}...`;
+      log(`[${i+1}/${urls.length}] ${url}`, 'info');
+
+      const row = { linkedin_url: url };
+      try {
+        const resp = await postWithRetry('/v1/linkedin-live-fetch/profile/single', { apiKey, identifier: url }, 60);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
+        const raw = await resp.json();
+        const d = raw.output || raw;
+        if (i === 0) { log("  🔍 Output keys: " + Object.keys(d).join(", "), "info"); }
+
+        // Store first raw response so we can debug field names
+        if (i === 0) {
+          firstRaw = d;
+          log(`  🔍 Raw keys: ${Object.keys(d).join(', ')}`, 'info');
+        }
+
+        row.enrich_status = 'ok';
+        // Try multiple possible field paths to handle different response structures
+        row.first_name     = extract(d, 'first_name', 'firstName', 'given_name', 'profile.first_name');
+        row.last_name      = extract(d, 'last_name', 'lastName', 'family_name', 'profile.last_name');
+        row.headline       = extract(d, 'headline', 'title', 'profile.headline');
+        row.company_name   = extract(d, 'company_name', 'current_company', 'employer', 'profile.company_name', 'experiences.0.company_name');
+        row.location       = extract(d, 'locality', 'location', 'city', 'profile.locality');
+        row.seniority      = extract(d, 'seniority', 'seniority_level', 'profile.seniority');
+        row.job_function   = extract(d, 'job_function', 'function', 'profile.job_function');
+        row.industry_name  = extract(d, 'industry_name', 'industry', 'profile.industry_name');
+        row.open_to_work   = extract(d, 'open_to_work', 'openToWork', 'profile.open_to_work');
+        row.linkedin_url_out = extract(d, 'linkedin_url', 'profileUrl', 'url');
+        row.raw_json       = JSON.stringify(d);
+
+        const name = `${row.first_name} ${row.last_name}`.trim() || '(name empty - check raw_json)';
+        log(`  ✅ ${name} — ${row.headline.slice(0,55)}`, 'ok');
+        okCount++;
+      } catch(e) {
+        row.enrich_status = 'error: ' + e.message;
+        log(`  ❌ ${e.message}`, 'err');
+        errCount++;
+      }
+
+      results.push(row);
+      await sleep(200);
+    }
+
+    document.getElementById('barFill').style.width = '100%';
+    document.getElementById('progLabel').textContent = '✅ Complete!';
+    document.getElementById('progCount').textContent = `${urls.length} / ${urls.length}`;
+    document.getElementById('sOk').textContent   = okCount;
+    document.getElementById('sErr').textContent  = errCount;
+    document.getElementById('sTotal').textContent = urls.length;
+    document.getElementById('stats').style.display = 'flex';
+
+    if (firstRaw) {
+      log(`\n🔍 First response structure: ${JSON.stringify(firstRaw).slice(0,300)}`, 'info');
+    }
+
+    // Build CSV
+    const keys = [...new Set(results.flatMap(r => Object.keys(r)))];
+    const csvContent = [
+      keys.join(','),
+      ...results.map(r => keys.map(k => {
+        const v = String(r[k]||'').replace(/"/g,'""').replace(/\n/g,' ');
+        return `"${v}"`;
+      }).join(','))
+    ].join('\n');
+
+    // Use data URI for download — works in all browsers including SPCK
+    const dataUri = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvContent);
+    const dlBtn = document.getElementById('dlBtn');
+    dlBtn.href = dataUri;
+    dlBtn.download = 'enriched_results.csv';
+    dlBtn.style.display = 'block';
+
+    log(`\n✅ ${okCount} enriched, ${errCount} failed. Tap Download CSV below.`, 'ok');
+    document.getElementById('runBtn').disabled = false;
+  }
+</script>
+</body>
+</html>
+
